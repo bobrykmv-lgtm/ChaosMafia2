@@ -1,0 +1,18 @@
+name: ChaosMafia
+version: 1.0.0
+main: gg.chaossmp.chaosmafia.ChaosMafia
+api-version: '1.21'
+author: ChaosSMP
+description: Красная мафия - система управляемых ботов и участников.
+commands:
+  chaosmafia:
+    description: Управление Красной мафией
+    usage: /chaosmafia info
+    aliases: [cm]
+permissions:
+  chaosmafia.admin:
+    description: Полное управление Красной мафией
+    default: op
+  chaosmafia.leader:
+    description: Управление Красной мафией как лидер
+    default: false
