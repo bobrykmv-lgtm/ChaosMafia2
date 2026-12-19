@@ -1,15 +1,12 @@
 package gg.chaossmp.chaosmafia;
 
 import org.bukkit.*;
-import org.bukkit.attribute.Attribute;
 import org.bukkit.command.*;
-import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
-import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -20,9 +17,11 @@ import org.bukkit.util.Vector;
 
 import java.util.*;
 
-public final class ChaosMafia extends JavaPlugin implements Listener, CommandExecutor {
+public final class ChaosMafia extends JavaPlugin
+        implements Listener, CommandExecutor {
 
-    private final Set<UUID> bots = new HashSet<>();
+    private final Set<UUID> bots = new LinkedHashSet<>();
+
     private final Map<UUID, UUID> comboTargets = new HashMap<>();
     private final Map<UUID, Long> attackCooldowns = new HashMap<>();
     private final Map<UUID, Long> pearlCooldowns = new HashMap<>();
@@ -46,7 +45,6 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
                 .setExecutor(this);
 
         loadLeader();
-
         startBotController();
 
         getLogger().info("ChaosMafia успешно запущен.");
@@ -54,7 +52,7 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
     @Override
     public void onDisable() {
-        for (UUID uuid : bots) {
+        for (UUID uuid : new HashSet<>(bots)) {
             Entity entity = Bukkit.getEntity(uuid);
 
             if (entity != null && entity.isValid()) {
@@ -64,9 +62,17 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
         bots.clear();
         comboTargets.clear();
+        goldenApples.clear();
+        enderPearls.clear();
     }
 
+    // =====================================================
+    // LEADER
+    // =====================================================
+
     private void loadLeader() {
+        leaderUUID = null;
+
         String name = getConfig().getString(
                 "settings.leader",
                 "agera_orix2"
@@ -74,14 +80,16 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
         Player player = Bukkit.getPlayerExact(name);
 
-        leaderUUID = player != null ? player.getUniqueId() : null;
+        if (player != null) {
+            leaderUUID = player.getUniqueId();
+        }
     }
 
     private Player getLeader() {
         if (leaderUUID != null) {
             Player player = Bukkit.getPlayer(leaderUUID);
 
-            if (player != null) {
+            if (player != null && player.isOnline()) {
                 return player;
             }
         }
@@ -91,7 +99,13 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
                 "agera_orix2"
         );
 
-        return Bukkit.getPlayerExact(name);
+        Player player = Bukkit.getPlayerExact(name);
+
+        if (player != null) {
+            leaderUUID = player.getUniqueId();
+        }
+
+        return player;
     }
 
     private boolean isLeader(Player player) {
@@ -104,17 +118,21 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
         return player.isOp() || isLeader(player);
     }
 
+    // =====================================================
+    // MESSAGES
+    // =====================================================
+
     private String color(String text) {
         return ChatColor.translateAlternateColorCodes('&', text);
     }
 
     private void message(CommandSender sender, String text) {
-        sender.sendMessage(
-                color(getConfig().getString(
-                        "messages.prefix",
-                        "&8[&cCHAOSMAFIA&8] &7» "
-                ) + text)
+        String prefix = getConfig().getString(
+                "messages.prefix",
+                "&8[&c&lCHAOS&4&lMAFIA&8] &7» "
         );
+
+        sender.sendMessage(color(prefix + text));
     }
 
     private void configuredMessage(CommandSender sender, String path) {
@@ -171,7 +189,7 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
             Player online = Bukkit.getPlayerExact(newLeader);
 
-            leaderUUID = online != null ? online.getUniqueId() : null;
+            leaderUUID = online == null ? null : online.getUniqueId();
 
             message(player, "&aНовый лидер Красной мафии: &f" + newLeader);
             return true;
@@ -183,17 +201,11 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
         }
 
         switch (sub) {
-
             case "bot" -> handleBotCommand(player, args);
-
             case "add" -> addMember(player, args);
-
             case "off" -> removeMember(player, args);
-
             case "list" -> showMembers(player);
-
             case "inv" -> handleInvisibility(player, args);
-
             default -> configuredMessage(player, "unknown-command");
         }
 
@@ -207,7 +219,7 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
     private void handleBotCommand(Player player, String[] args) {
 
         if (args.length < 2) {
-            message(player, "&cИспользование: /chaosmafia bot add/clear");
+            message(player, "&cИспользование: /chaosmafia bot <add/clear/armor/sword/shield>");
             return;
         }
 
@@ -216,7 +228,7 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
         if (action.equals("add")) {
 
             if (args.length < 3) {
-                message(player, "&cИспользование: /chaosmafia bot add <0-10000>");
+                message(player, "&cИспользование: /chaosmafia bot add <количество>");
                 return;
             }
 
@@ -225,19 +237,14 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
             try {
                 amount = Integer.parseInt(args[2]);
             } catch (NumberFormatException exception) {
-                message(player, "&cВведите число.");
+                message(player, "&cВведите корректное число.");
                 return;
             }
 
             int max = getConfig().getInt("bots.max-count", 10000);
 
-            if (amount < 0 || amount > max) {
-                message(player, "&cДопустимое количество: 0-" + max);
-                return;
-            }
-
-            if (amount == 0) {
-                message(player, "&cКоличество должно быть больше нуля.");
+            if (amount <= 0 || amount > max) {
+                message(player, "&cКоличество должно быть от 1 до " + max);
                 return;
             }
 
@@ -259,12 +266,12 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
             try {
                 amount = Integer.parseInt(args[2]);
             } catch (NumberFormatException exception) {
-                message(player, "&cВведите число.");
+                message(player, "&cВведите корректное число.");
                 return;
             }
 
             if (amount < 0) {
-                message(player, "&cЧисло не может быть отрицательным.");
+                message(player, "&cКоличество не может быть отрицательным.");
                 return;
             }
 
@@ -285,38 +292,36 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
         configuredMessage(player, "unknown-command");
     }
 
+    // =====================================================
+    // SPAWN BOTS
+    // =====================================================
+
     private int spawnBots(Player player, int amount) {
-
-        int created = 0;
-
-        int current = bots.size();
 
         int max = getConfig().getInt("bots.max-count", 10000);
 
-        if (current >= max) {
+        int available = Math.max(0, max - bots.size());
+
+        int requested = Math.min(amount, available);
+
+        if (requested <= 0) {
             return 0;
         }
 
-        amount = Math.min(amount, max - current);
+        int created = 0;
 
-        for (int i = 0; i < amount; i++) {
+        for (int i = 0; i < requested; i++) {
 
-            int row = i / 5;
-            int column = i % 5;
+            int index = bots.size();
 
-            Location location = player.getLocation().clone();
+            int row = index / 5;
+            int column = index % 5;
 
-            Vector right = player.getLocation()
-                    .getDirection()
-                    .crossProduct(new Vector(0, 1, 0))
-                    .normalize();
-
-            Vector behind = player.getLocation()
-                    .getDirection()
-                    .multiply(-1);
-
-            location.add(behind.multiply(3 + row * 2));
-            location.add(right.multiply((column - 2) * 2));
+            Location location = getFormationLocation(
+                    player,
+                    row,
+                    column
+            );
 
             Zombie bot = player.getWorld().spawn(
                     location,
@@ -325,62 +330,127 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
             bot.setAdult();
             bot.setAI(false);
+            bot.setGravity(true);
             bot.setSilent(true);
             bot.setPersistent(true);
             bot.setCanPickupItems(false);
+            bot.setInvisible(true);
             bot.setCustomName(color("&cКрасная мафия"));
             bot.setCustomNameVisible(false);
-            bot.setInvisible(true);
 
-            double health = getConfig().getDouble("bots.health", 12.0);
+            double health = getConfig().getDouble(
+                    "bots.health",
+                    12.0
+            );
 
             bot.setMaxHealth(health);
             bot.setHealth(health);
 
-            EntityEquipment equipment = bot.getEquipment();
-
-            if (equipment != null) {
-                equipment.setItemInMainHand(getSavedItem("bots.equipment.sword"));
-                equipment.setItemInOffHand(getSavedItem("bots.equipment.shield"));
-
-                List<?> armor = getConfig().getList("bots.equipment.armor");
-
-                if (armor != null && armor.size() == 4) {
-                    ItemStack[] items = new ItemStack[4];
-
-                    for (int j = 0; j < 4; j++) {
-                        Object object = armor.get(j);
-
-                        if (object instanceof ItemStack item) {
-                            items[j] = item.clone();
-                        }
-                    }
-
-                    equipment.setArmorContents(items);
-                }
-            }
+            equipBot(bot);
 
             bots.add(bot.getUniqueId());
 
             goldenApples.put(
                     bot.getUniqueId(),
-                    getConfig().getInt("bots.healing.golden-apples", 256)
+                    getConfig().getInt(
+                            "bots.healing.golden-apples",
+                            256
+                    )
             );
 
             enderPearls.put(
                     bot.getUniqueId(),
-                    getConfig().getInt("bots.enderpearls.amount", 128)
+                    getConfig().getInt(
+                            "bots.enderpearls.amount",
+                            128
+                    )
             );
 
             created++;
 
-            // Ограничиваем нагрузку на сервер.
+            // Ограничение одного вызова для защиты сервера.
             if (created >= 100) {
                 break;
             }
         }
 
         return created;
+    }
+
+    private Location getFormationLocation(
+            Player player,
+            int row,
+            int column
+    ) {
+
+        Vector direction = player.getLocation()
+                .getDirection()
+                .setY(0);
+
+        if (direction.lengthSquared() < 0.001) {
+            direction = new Vector(0, 0, 1);
+        }
+
+        direction.normalize();
+
+        Vector right = direction.clone()
+                .crossProduct(new Vector(0, 1, 0))
+                .normalize();
+
+        Vector position = player.getLocation().toVector()
+                .subtract(direction.clone().multiply(3 + row * 2))
+                .add(right.multiply((column - 2) * 2));
+
+        Location location = position.toLocation(player.getWorld());
+
+        location.setY(player.getLocation().getY());
+
+        return location;
+    }
+
+    private void equipBot(Zombie bot) {
+
+        EntityEquipment equipment = bot.getEquipment();
+
+        if (equipment == null) {
+            return;
+        }
+
+        equipment.setItemInMainHand(
+                getSavedItem("bots.equipment.sword")
+        );
+
+        equipment.setItemInOffHand(
+                getSavedItem("bots.equipment.shield")
+        );
+
+        List<?> armor = getConfig().getList(
+                "bots.equipment.armor"
+        );
+
+        if (armor != null && armor.size() == 4) {
+
+            ItemStack[] items = new ItemStack[4];
+
+            for (int i = 0; i < 4; i++) {
+
+                Object object = armor.get(i);
+
+                if (object instanceof ItemStack item) {
+                    items[i] = item.clone();
+                }
+            }
+
+            equipment.setArmorContents(items);
+        }
+
+        // Ресурсы будут выпадать через обработчик смерти.
+        equipment.setHelmetDropChance(0);
+        equipment.setChestplateDropChance(0);
+        equipment.setLeggingsDropChance(0);
+        equipment.setBootsDropChance(0);
+        equipment.setItemInMainHandDropChance(0);
+        equipment.setItemInOffHandDropChance(0);
     }
 
     private ItemStack getSavedItem(String path) {
@@ -392,6 +462,10 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
         return null;
     }
+
+    // =====================================================
+    // CLEAR BOTS
+    // =====================================================
 
     private int clearBots(int amount) {
 
@@ -428,7 +502,7 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
     }
 
     // =====================================================
-    // EQUIPMENT
+    // EQUIPMENT COMMANDS
     // =====================================================
 
     private void handleEquipment(
@@ -439,7 +513,7 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
         if (args.length < 3) {
             message(player, "&cИспользование: /chaosmafia bot "
-                    + type + " add/safe/clear");
+                    + type + " <add/safe/clear>");
             return;
         }
 
@@ -453,10 +527,18 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
                 if (action.equals("add")) {
 
-                    stagedArmor.put(
-                            uuid,
-                            player.getInventory().getArmorContents()
-                    );
+                    ItemStack[] armor = player.getInventory()
+                            .getArmorContents();
+
+                    ItemStack[] copy = new ItemStack[armor.length];
+
+                    for (int i = 0; i < armor.length; i++) {
+                        copy[i] = armor[i] == null
+                                ? null
+                                : armor[i].clone();
+                    }
+
+                    stagedArmor.put(uuid, copy);
 
                     configuredMessage(player, "staged");
                     return;
@@ -471,8 +553,10 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
                         return;
                     }
 
-                    getConfig().set("bots.equipment.armor",
-                            Arrays.asList(armor));
+                    getConfig().set(
+                            "bots.equipment.armor",
+                            Arrays.asList(armor)
+                    );
 
                     saveConfig();
 
@@ -482,7 +566,11 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
                 if (action.equals("clear")) {
 
-                    getConfig().set("bots.equipment.armor", new ArrayList<>());
+                    getConfig().set(
+                            "bots.equipment.armor",
+                            new ArrayList<>()
+                    );
+
                     saveConfig();
 
                     configuredMessage(player, "cleared");
@@ -494,10 +582,11 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
                 if (action.equals("add")) {
 
-                    ItemStack item = player.getInventory().getItemInMainHand();
+                    ItemStack item = player.getInventory()
+                            .getItemInMainHand();
 
                     if (item.getType().isAir()) {
-                        message(player, "&cВозьмите меч в руку.");
+                        message(player, "&cВозьмите предмет в руку.");
                         return;
                     }
 
@@ -516,7 +605,11 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
                         return;
                     }
 
-                    getConfig().set("bots.equipment.sword", item);
+                    getConfig().set(
+                            "bots.equipment.sword",
+                            item
+                    );
+
                     saveConfig();
 
                     configuredMessage(player, "saved");
@@ -525,7 +618,11 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
                 if (action.equals("clear")) {
 
-                    getConfig().set("bots.equipment.sword", null);
+                    getConfig().set(
+                            "bots.equipment.sword",
+                            null
+                    );
+
                     saveConfig();
 
                     configuredMessage(player, "cleared");
@@ -537,7 +634,8 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
                 if (action.equals("add")) {
 
-                    ItemStack item = player.getInventory().getItemInMainHand();
+                    ItemStack item = player.getInventory()
+                            .getItemInMainHand();
 
                     if (item.getType() != Material.SHIELD) {
                         message(player, "&cВозьмите щит в руку.");
@@ -559,7 +657,11 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
                         return;
                     }
 
-                    getConfig().set("bots.equipment.shield", item);
+                    getConfig().set(
+                            "bots.equipment.shield",
+                            item
+                    );
+
                     saveConfig();
 
                     configuredMessage(player, "saved");
@@ -568,7 +670,11 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
                 if (action.equals("clear")) {
 
-                    getConfig().set("bots.equipment.shield", null);
+                    getConfig().set(
+                            "bots.equipment.shield",
+                            null
+                    );
+
                     saveConfig();
 
                     configuredMessage(player, "cleared");
@@ -593,9 +699,12 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
         String name = args[1];
 
-        List<String> members = getConfig().getStringList("members.players");
+        List<String> members = getConfig()
+                .getStringList("members.players");
 
-        if (members.stream().anyMatch(s -> s.equalsIgnoreCase(name))) {
+        if (members.stream().anyMatch(
+                s -> s.equalsIgnoreCase(name)
+        )) {
             message(player, "&cИгрок уже находится в списке.");
             return;
         }
@@ -623,7 +732,8 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
         String name = args[1];
 
-        List<String> members = getConfig().getStringList("members.players");
+        List<String> members = getConfig()
+                .getStringList("members.players");
 
         boolean removed = members.removeIf(
                 s -> s.equalsIgnoreCase(name)
@@ -635,12 +745,16 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
         }
 
         getConfig().set("members.players", members);
+        getConfig().set("members.invisibility." + name, null);
+
         saveConfig();
 
         Player target = Bukkit.getPlayerExact(name);
 
         if (target != null) {
-            target.removePotionEffect(PotionEffectType.INVISIBILITY);
+            target.removePotionEffect(
+                    PotionEffectType.INVISIBILITY
+            );
         }
 
         configuredMessage(player, "player-removed");
@@ -648,7 +762,8 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
     private void showMembers(Player player) {
 
-        List<String> members = getConfig().getStringList("members.players");
+        List<String> members = getConfig()
+                .getStringList("members.players");
 
         message(player, "&6Участники Красной мафии:");
 
@@ -669,14 +784,15 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
     private void handleInvisibility(Player player, String[] args) {
 
         if (args.length < 3) {
-            message(player, "&cИспользование: /chaosmafia inv on/off <ник>");
+            message(player, "&cИспользование: /chaosmafia inv <on/off> <ник>");
             return;
         }
 
         String action = args[1].toLowerCase(Locale.ROOT);
         String name = args[2];
 
-        List<String> members = getConfig().getStringList("members.players");
+        List<String> members = getConfig()
+                .getStringList("members.players");
 
         boolean exists = members.stream().anyMatch(
                 s -> s.equalsIgnoreCase(name)
@@ -712,7 +828,9 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
             getConfig().set(path, false);
             saveConfig();
 
-            target.removePotionEffect(PotionEffectType.INVISIBILITY);
+            target.removePotionEffect(
+                    PotionEffectType.INVISIBILITY
+            );
 
             message(player, "&eНевидимость отключена для &f" + name);
             return;
@@ -740,7 +858,8 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
         Player player = event.getPlayer();
 
-        List<String> members = getConfig().getStringList("members.players");
+        List<String> members = getConfig()
+                .getStringList("members.players");
 
         boolean member = members.stream().anyMatch(
                 s -> s.equalsIgnoreCase(player.getName())
@@ -752,17 +871,15 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
         boolean enabled = getConfig().getBoolean(
                 "members.invisibility." + player.getName(),
-                getConfig().getBoolean("members.invisibility-default", true)
+                getConfig().getBoolean(
+                        "members.invisibility-default",
+                        true
+                )
         );
 
         if (enabled) {
             applyInvisibility(player);
         }
-    }
-
-    @EventHandler
-    public void onQuit(PlayerQuitEvent event) {
-        // Временные данные экипировки сохраняются только в памяти.
     }
 
     // =====================================================
@@ -781,7 +898,7 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
             return;
         }
 
-        // Кто-то атаковал лидера.
+        // Напали на лидера.
         if (victim.getUniqueId().equals(leader.getUniqueId())) {
 
             LivingEntity attacker = getLivingAttacker(damager);
@@ -793,7 +910,7 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
             return;
         }
 
-        // Лидер атаковал игрока.
+        // Лидер атаковал противника.
         if (damager.getUniqueId().equals(leader.getUniqueId())) {
 
             if (victim instanceof LivingEntity target) {
@@ -803,7 +920,7 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
             return;
         }
 
-        // Игрок атаковал бота.
+        // Напали на одного из ботов.
         if (bots.contains(victim.getUniqueId())) {
 
             LivingEntity attacker = getLivingAttacker(damager);
@@ -843,6 +960,10 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
         }
     }
 
+    // =====================================================
+    // BOT DEATH AND DROPS
+    // =====================================================
+
     @EventHandler
     public void onBotDeath(EntityDeathEvent event) {
 
@@ -852,11 +973,78 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
             return;
         }
 
+        Zombie bot = event.getEntity();
+
+        event.getDrops().clear();
+
+        EntityEquipment equipment = bot.getEquipment();
+
+        if (equipment != null) {
+
+            for (ItemStack item : equipment.getArmorContents()) {
+
+                if (item != null && !item.getType().isAir()) {
+                    event.getDrops().add(item.clone());
+                }
+            }
+
+            ItemStack sword = equipment.getItemInMainHand();
+
+            if (!sword.getType().isAir()) {
+                event.getDrops().add(sword.clone());
+            }
+
+            ItemStack shield = equipment.getItemInOffHand();
+
+            if (!shield.getType().isAir()) {
+                event.getDrops().add(shield.clone());
+            }
+        }
+
+        // Все оставшиеся золотые яблоки.
+        int apples = goldenApples.getOrDefault(uuid, 0);
+
+        addStackedDrops(
+                event.getDrops(),
+                Material.GOLDEN_APPLE,
+                apples,
+                64
+        );
+
+        // Все оставшиеся эндер-жемчуги.
+        int pearls = enderPearls.getOrDefault(uuid, 0);
+
+        addStackedDrops(
+                event.getDrops(),
+                Material.ENDER_PEARL,
+                pearls,
+                16
+        );
+
         comboTargets.remove(uuid);
         goldenApples.remove(uuid);
         enderPearls.remove(uuid);
         attackCooldowns.remove(uuid);
         pearlCooldowns.remove(uuid);
+    }
+
+    private void addStackedDrops(
+            List<ItemStack> drops,
+            Material material,
+            int amount,
+            int maxStack
+    ) {
+
+        int remaining = amount;
+
+        while (remaining > 0) {
+
+            int stack = Math.min(remaining, maxStack);
+
+            drops.add(new ItemStack(material, stack));
+
+            remaining -= stack;
+        }
     }
 
     // =====================================================
@@ -884,8 +1072,14 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
                     Entity entity = Bukkit.getEntity(uuid);
 
-                    if (!(entity instanceof Zombie bot) || !bot.isValid()) {
+                    if (!(entity instanceof Zombie bot)
+                            || !bot.isValid()) {
+
                         iterator.remove();
+                        comboTargets.remove(uuid);
+                        goldenApples.remove(uuid);
+                        enderPearls.remove(uuid);
+
                         continue;
                     }
 
@@ -893,13 +1087,11 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
                         continue;
                     }
 
-                    bot.setInvisible(true);
-
                     LivingEntity target = getComboTarget(uuid);
 
-                    if (target != null && target.isValid()) {
-
-                        fight(bot, target, leader);
+                    if (target != null) {
+                        fight(bot, target);
+                        healBot(bot, uuid);
                         continue;
                     }
 
@@ -909,6 +1101,7 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
                     usePearl(bot, uuid, leader);
                 }
+
             }
 
         }.runTaskTimer(this, 1L, 5L);
@@ -924,20 +1117,39 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
         Entity entity = Bukkit.getEntity(targetUUID);
 
-        if (entity instanceof LivingEntity living && living.isValid()) {
+        if (entity instanceof LivingEntity living
+                && living.isValid()
+                && !living.isDead()) {
+
             return living;
         }
+
+        comboTargets.remove(uuid);
 
         return null;
     }
 
     // =====================================================
-    // FOLLOW AND FORMATION
+    // FORMATION AND MOVEMENT
     // =====================================================
 
     private void followLeader(Zombie bot, Player leader) {
 
-        int index = new ArrayList<>(bots).indexOf(bot.getUniqueId());
+        // Если лидер смотрит на конкретного бота,
+        // этот бот удерживает позицию.
+        if (isLeaderLookingAtBot(leader, bot)) {
+
+            bot.setVelocity(new Vector(
+                    0,
+                    bot.getVelocity().getY(),
+                    0
+            ));
+
+            return;
+        }
+
+        int index = new ArrayList<>(bots)
+                .indexOf(bot.getUniqueId());
 
         if (index < 0) {
             return;
@@ -946,7 +1158,9 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
         int row = index / 5;
         int column = index % 5;
 
-        Vector direction = leader.getLocation().getDirection().setY(0);
+        Vector direction = leader.getLocation()
+                .getDirection()
+                .setY(0);
 
         if (direction.lengthSquared() < 0.001) {
             return;
@@ -962,30 +1176,43 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
                 .subtract(direction.clone().multiply(3 + row * 2))
                 .add(right.multiply((column - 2) * 2));
 
-        Location target = destination.toLocation(leader.getWorld());
+        Location target = destination.toLocation(
+                leader.getWorld()
+        );
 
-        target.setY(leader.getLocation().getY());
+        Vector movement = target.toVector()
+                .subtract(bot.getLocation().toVector());
 
-        double distance = bot.getLocation().distance(target);
+        double distance = movement.length();
 
         if (distance > 1.5) {
 
-            Vector movement = target.toVector()
-                    .subtract(bot.getLocation().toVector())
-                    .normalize();
+            movement.setY(0);
 
-            double speed = Math.min(
-                    0.35,
-                    0.12 + distance * 0.025
-            );
+            if (movement.lengthSquared() > 0.001) {
 
-            bot.setVelocity(
-                    movement.multiply(speed)
-                            .setY(Math.max(-0.1, Math.min(0.25,
-                                    movement.getY() * 0.2)))
-            );
+                movement.normalize();
+
+                double speed = Math.min(
+                        0.28,
+                        0.12 + distance * 0.015
+                );
+
+                Vector velocity = movement.multiply(speed);
+
+                // Сохраняем вертикальную скорость гравитации.
+                velocity.setY(bot.getVelocity().getY());
+
+                bot.setVelocity(velocity);
+            }
+
         } else {
-            bot.setVelocity(new Vector(0, bot.getVelocity().getY(), 0));
+
+            bot.setVelocity(new Vector(
+                    0,
+                    bot.getVelocity().getY(),
+                    0
+            ));
         }
 
         bot.setRotation(
@@ -994,34 +1221,72 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
         );
     }
 
+    private boolean isLeaderLookingAtBot(
+            Player leader,
+            Zombie bot
+    ) {
+
+        if (!leader.getWorld().equals(bot.getWorld())) {
+            return false;
+        }
+
+        Vector direction = leader.getEyeLocation()
+                .getDirection()
+                .normalize();
+
+        Vector toBot = bot.getEyeLocation()
+                .toVector()
+                .subtract(leader.getEyeLocation().toVector());
+
+        double distance = toBot.length();
+
+        if (distance > 20 || distance < 0.1) {
+            return false;
+        }
+
+        toBot.normalize();
+
+        return direction.dot(toBot) > 0.96;
+    }
+
     // =====================================================
     // COMBAT
     // =====================================================
 
     private void fight(
             Zombie bot,
-            LivingEntity target,
-            Player leader
+            LivingEntity target
     ) {
 
-        if (target.isDead() || !target.isValid()) {
+        if (!target.isValid() || target.isDead()) {
             comboTargets.remove(bot.getUniqueId());
             return;
         }
 
-        if (target.getWorld() != bot.getWorld()) {
+        if (!target.getWorld().equals(bot.getWorld())) {
             return;
         }
 
-        double distance = bot.getLocation().distance(target.getLocation());
+        double distance = bot.getLocation()
+                .distance(target.getLocation());
 
         if (distance > 2.5) {
 
             Vector movement = target.getLocation().toVector()
-                    .subtract(bot.getLocation().toVector())
-                    .normalize();
+                    .subtract(bot.getLocation().toVector());
 
-            bot.setVelocity(movement.multiply(0.32));
+            movement.setY(0);
+
+            if (movement.lengthSquared() > 0.001) {
+
+                movement.normalize();
+
+                Vector velocity = movement.multiply(0.32);
+
+                velocity.setY(bot.getVelocity().getY());
+
+                bot.setVelocity(velocity);
+            }
 
         } else {
 
@@ -1047,13 +1312,6 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
                 );
             }
         }
-
-        bot.setRotation(
-                bot.getLocation().getYaw(),
-                bot.getLocation().getPitch()
-        );
-
-        healBot(bot, bot.getUniqueId());
     }
 
     // =====================================================
@@ -1062,7 +1320,10 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
     private void healBot(Zombie bot, UUID uuid) {
 
-        if (!getConfig().getBoolean("bots.healing.enabled", true)) {
+        if (!getConfig().getBoolean(
+                "bots.healing.enabled",
+                true
+        )) {
             return;
         }
 
@@ -1083,10 +1344,11 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
         goldenApples.put(uuid, apples - 1);
 
-        double maxHealth = bot.getMaxHealth();
-
         bot.setHealth(
-                Math.min(maxHealth, bot.getHealth() + 4.0)
+                Math.min(
+                        bot.getMaxHealth(),
+                        bot.getHealth() + 4.0
+                )
         );
 
         bot.addPotionEffect(
@@ -1108,7 +1370,10 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
             Player leader
     ) {
 
-        if (!getConfig().getBoolean("bots.enderpearls.enabled", true)) {
+        if (!getConfig().getBoolean(
+                "bots.enderpearls.enabled",
+                true
+        )) {
             return;
         }
 
@@ -1118,7 +1383,8 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
             return;
         }
 
-        double distance = bot.getLocation().distance(leader.getLocation());
+        double distance = bot.getLocation()
+                .distance(leader.getLocation());
 
         if (distance < 15) {
             return;
@@ -1140,13 +1406,16 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
         Location destination = leader.getLocation().clone();
 
         destination.add(
-                leader.getLocation().getDirection().multiply(-2)
+                leader.getLocation()
+                        .getDirection()
+                        .multiply(-2)
         );
 
         if (!destination.getBlock().isPassable()) {
             return;
         }
 
+        // Телепортация вместо настоящего броска жемчуга.
         bot.teleport(destination);
 
         enderPearls.put(uuid, pearls - 1);
@@ -1169,46 +1438,118 @@ public final class ChaosMafia extends JavaPlugin implements Listener, CommandExe
 
     private void showInfo(Player player) {
 
-        message(player, "&c&lКРАСНАЯ МАФИЯ");
+        message(player, "&c&l══════════════════════════");
+        message(player, "&c&l       КРАСНАЯ МАФИЯ");
+        message(player, "&c&l══════════════════════════");
+
         message(player, "&7Лидер: &f"
                 + getConfig().getString("settings.leader"));
 
-        message(player, "&6Управление ботами:");
-        message(player, "&f/chaosmafia bot add <количество>");
-        message(player, "&f/chaosmafia bot clear <количество>");
-        message(player, "&7Количество 0 при clear удаляет всех ботов.");
+        message(player, "&7Ботов в системе: &f" + bots.size());
 
-        message(player, "&6Экипировка:");
-        message(player, "&f/chaosmafia bot armor add");
-        message(player, "&f/chaosmafia bot armor safe");
-        message(player, "&f/chaosmafia bot armor clear");
+        message(player, "&7Участников: &f"
+                + getConfig().getStringList("members.players").size());
 
-        message(player, "&f/chaosmafia bot sword add");
-        message(player, "&f/chaosmafia bot sword safe");
-        message(player, "&f/chaosmafia bot sword clear");
+        message(player, "&8");
 
-        message(player, "&f/chaosmafia bot shield add");
-        message(player, "&f/chaosmafia bot shield safe");
-        message(player, "&f/chaosmafia bot shield clear");
+        message(player, "&6&l1. УПРАВЛЕНИЕ БОТАМИ");
 
-        message(player, "&6Участники:");
-        message(player, "&f/chaosmafia add <ник>");
-        message(player, "&f/chaosmafia off <ник>");
-        message(player, "&f/chaosmafia list");
+        message(player, "&e/chaosmafia bot add <количество>");
+        message(player, "&7Создать ботов. Максимум за один вызов: 100.");
 
-        message(player, "&6Невидимость:");
-        message(player, "&f/chaosmafia inv on <ник>");
-        message(player, "&f/chaosmafia inv off <ник>");
+        message(player, "&e/chaosmafia bot clear <количество>");
+        message(player, "&7Удалить указанное количество ботов.");
 
-        message(player, "&6Лидер:");
-        message(player, "&f/chaosmafia leader <ник>");
+        message(player, "&7Если указать 0, будут удалены все боты.");
+
+        message(player, "&8");
+
+        message(player, "&6&l2. ЭКИПИРОВКА БОТОВ");
+
+        message(player, "&e/chaosmafia bot armor add");
+        message(player, "&7Скопировать надетую броню.");
+
+        message(player, "&e/chaosmafia bot armor safe");
+        message(player, "&7Сохранить скопированную броню.");
+
+        message(player, "&e/chaosmafia bot armor clear");
+        message(player, "&7Удалить сохранённую броню.");
+
+        message(player, "&8");
+
+        message(player, "&e/chaosmafia bot sword add");
+        message(player, "&7Скопировать предмет в основной руке.");
+
+        message(player, "&e/chaosmafia bot sword safe");
+        message(player, "&7Сохранить предмет для ботов.");
+
+        message(player, "&e/chaosmafia bot sword clear");
+        message(player, "&7Убрать сохранённый предмет.");
+
+        message(player, "&8");
+
+        message(player, "&e/chaosmafia bot shield add");
+        message(player, "&7Скопировать щит из основной руки.");
+
+        message(player, "&e/chaosmafia bot shield safe");
+        message(player, "&7Сохранить щит для ботов.");
+
+        message(player, "&e/chaosmafia bot shield clear");
+        message(player, "&7Убрать сохранённый щит.");
+
+        message(player, "&8");
+
+        message(player, "&6&l3. УЧАСТНИКИ МАФИИ");
+
+        message(player, "&e/chaosmafia add <ник>");
+        message(player, "&7Добавить игрока в состав мафии.");
+
+        message(player, "&e/chaosmafia off <ник>");
+        message(player, "&7Исключить игрока из состава.");
+
+        message(player, "&e/chaosmafia list");
+        message(player, "&7Посмотреть список участников.");
+
+        message(player, "&8");
+
+        message(player, "&6&l4. НЕВИДИМОСТЬ");
+
+        message(player, "&e/chaosmafia inv on <ник>");
+        message(player, "&7Включить невидимость участнику.");
+
+        message(player, "&e/chaosmafia inv off <ник>");
+        message(player, "&7Выключить невидимость участнику.");
+
+        message(player, "&8");
+
+        message(player, "&6&l5. СИСТЕМА ЛИДЕРСТВА");
+
+        message(player, "&e/chaosmafia leader <ник>");
+        message(player, "&7Назначить нового лидера.");
+
         message(player, "&7Менять лидера может только agera_orix2.");
 
-        message(player, "&6Дополнительно:");
-        message(player, "&f/chaosmafia info");
+        message(player, "&8");
 
-        message(player, "&7Боты следуют за лидером и защищают его.");
-        message(player, "&7При атаке лидера включается режим комбо.");
-        message(player, "&7Экипировка сохраняется через add → safe.");
+        message(player, "&6&l6. ПОВЕДЕНИЕ БОТОВ");
+
+        message(player, "&7• Боты следуют за лидером по земле.");
+        message(player, "&7• Если лидер смотрит на бота, тот стоит.");
+        message(player, "&7• Если лидер отводит взгляд и уходит,");
+        message(player, "&7  бот возвращается в строй.");
+        message(player, "&7• При нападении на лидера включается комбо.");
+        message(player, "&7• Если лидер атакует, боты атакуют цель.");
+        message(player, "&7• Боты используют яблоки для лечения.");
+        message(player, "&7• Боты могут использовать жемчуг.");
+        message(player, "&7• После смерти выпадают ресурсы и экипировка.");
+
+        message(player, "&8");
+
+        message(player, "&6&l7. ДОПОЛНИТЕЛЬНО");
+
+        message(player, "&e/chaosmafia info");
+        message(player, "&7Открыть эту справку.");
+
+        message(player, "&c&l══════════════════════════");
     }
 }
