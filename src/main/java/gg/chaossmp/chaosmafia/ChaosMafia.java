@@ -973,7 +973,7 @@ public final class ChaosMafia extends JavaPlugin
             return;
         }
 
-        Zombie bot = event.getEntity();
+        LivingEntity bot = event.getEntity();
 
         event.getDrops().clear();
 
