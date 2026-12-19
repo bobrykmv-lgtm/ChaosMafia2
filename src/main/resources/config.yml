@@ -1,6 +1,6 @@
 settings:
-  leader: "agera_orix2"
-  faction-name: "Кровавая мафия"
+  leader: agera_orix2
+  faction-name: Кровавая мафия
 
 bots:
   max-count: 10000
@@ -9,37 +9,92 @@ bots:
   follow-distance: 3.0
   formation-spacing: 2.0
   combo-mode: true
-
+  
   healing:
     enabled: true
     health-threshold: 8.0
     golden-apples: 256
-
+  
   enderpearls:
     enabled: true
     amount: 128
     cooldown-seconds: 15
-
+  
   equipment:
-    armor: []
-    sword: null
-    shield: null
+    armor:
+    - ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:netherite_boots
+      count: 1
+      components:
+        minecraft:repair_cost: '127'
+        minecraft:enchantments: '{"minecraft:depth_strider":3,"minecraft:mending":1,"minecraft:protection":4,"minecraft:soul_speed":3,"minecraft:swift_sneak":3,"minecraft:unbreaking":3,"minecraft:vanishing_curse":1}'
+        minecraft:trim: '{material:"minecraft:redstone",pattern:"minecraft:flow"}'
+      schema_version: 1
+    - ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:netherite_leggings
+      count: 1
+      components:
+        minecraft:repair_cost: '31'
+        minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:swift_sneak":3,"minecraft:unbreaking":3,"minecraft:vanishing_curse":1}'
+        minecraft:trim: '{material:"minecraft:redstone",pattern:"minecraft:vex"}'
+      schema_version: 1
+    - ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:netherite_chestplate
+      count: 1
+      components:
+        minecraft:repair_cost: '31'
+        minecraft:enchantments: '{"minecraft:mending":1,"minecraft:protection":4,"minecraft:swift_sneak":3,"minecraft:unbreaking":3,"minecraft:vanishing_curse":1}'
+        minecraft:trim: '{material:"minecraft:redstone",pattern:"minecraft:dune"}'
+      schema_version: 1
+    - ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:netherite_helmet
+      count: 1
+      components:
+        minecraft:repair_cost: '127'
+        minecraft:enchantments: '{"minecraft:aqua_affinity":1,"minecraft:mending":1,"minecraft:protection":4,"minecraft:respiration":3,"minecraft:swift_sneak":3,"minecraft:unbreaking":3,"minecraft:vanishing_curse":1}'
+        minecraft:trim: '{material:"minecraft:redstone",pattern:"minecraft:flow"}'
+      schema_version: 1
+    sword:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:netherite_sword
+      count: 1
+      components:
+        minecraft:repair_cost: '63'
+        minecraft:enchantments: '{"minecraft:fire_aspect":2,"minecraft:looting":3,"minecraft:mending":1,"minecraft:sharpness":5,"minecraft:sweeping_edge":3,"minecraft:unbreaking":3}'
+      schema_version: 1
+    shield:
+      ==: org.bukkit.inventory.ItemStack
+      DataVersion: 4671
+      id: minecraft:shield
+      count: 1
+      components:
+        minecraft:banner_patterns: '[{color:"red",pattern:"minecraft:flower"},{color:"red",pattern:"minecraft:triangles_bottom"},{color:"red",pattern:"minecraft:triangles_top"},{color:"red",pattern:"minecraft:gradient"}]'
+        minecraft:repair_cost: '7'
+        minecraft:enchantments: '{"minecraft:mending":1,"minecraft:thorns":3,"minecraft:unbreaking":3}'
+        minecraft:base_color: '"black"'
+      schema_version: 1
 
 members:
   invisibility-default: true
-  players: []
+  players:
+  - 10\
 
 messages:
-  prefix: "&8[&c&lCHAOS&4&lMAFIA&8] &7» "
-  no-permission: "&cУ вас нет прав."
-  player-not-found: "&cИгрок не найден."
-  player-added: "&aИгрок добавлен в Красную мафию."
-  player-removed: "&eИгрок удалён из Красной мафии."
-  bot-added: "&aСоздано ботов: &f%amount%"
-  bot-cleared: "&eУдалено ботов: &f%amount%"
-  reloaded: "&aКонфигурация перезагружена."
-  staged: "&aПредмет временно сохранён. Используйте safe для записи в конфигурацию."
-  saved: "&aЭкипировка сохранена."
-  cleared: "&eЭкипировка очищена."
-  no-staged: "&cСначала используйте команду add."
-  unknown-command: "&cНеизвестная команда. Используйте /chaosmafia info."
+  prefix: '&8[&c&lCHAOS&4&lMAFIA&8] &7» '
+  no-permission: '&cУ вас нет прав.'
+  player-not-found: '&cИгрок не найден.'
+  player-added: '&aИгрок добавлен в Красную мафию.'
+  player-removed: '&eИгрок удалён из Красной мафии.'
+  bot-added: '&aСоздано ботов: &f%amount%'
+  bot-cleared: '&eУдалено ботов: &f%amount%'
+  reloaded: '&aКонфигурация перезагружена.'
+  staged: '&aПредмет временно сохранён. Используйте safe для записи в конфигурацию.'
+  saved: '&aЭкипировка сохранена.'
+  cleared: '&eЭкипировка очищена.'
+  no-staged: '&cСначала используйте команду add.'
+  unknown-command: '&cНеизвестная команда. Используйте /chaosmafia info.'
