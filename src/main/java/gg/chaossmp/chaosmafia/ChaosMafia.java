@@ -886,48 +886,43 @@ public final class ChaosMafia extends JavaPlugin
     // COMBAT EVENTS
     // =====================================================
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onDamage(EntityDamageByEntityEvent event) {
+
+        Player leader = getLeader();
+        if (leader == null || !leader.isOnline()) {
+            return;
+        }
 
         Entity victim = event.getEntity();
         Entity damager = event.getDamager();
 
-        Player leader = getLeader();
+        // Resolve the real attacker. This also handles arrows and other projectiles.
+        LivingEntity attacker = getLivingAttacker(damager);
 
-        if (leader == null) {
-            return;
-        }
-
-        // Напали на лидера.
+        // Someone successfully hit the configured mafia leader.
         if (victim.getUniqueId().equals(leader.getUniqueId())) {
-
-            LivingEntity attacker = getLivingAttacker(damager);
-
-            if (attacker != null) {
+            if (attacker != null && !isMafiaEntity(attacker, leader)) {
                 setComboTarget(attacker);
             }
-
             return;
         }
 
-        // Лидер атаковал противника.
-        if (damager.getUniqueId().equals(leader.getUniqueId())) {
-
-            if (victim instanceof LivingEntity target) {
-                setComboTarget(target);
-            }
-
+        // The configured leader successfully hit someone. For projectiles,
+        // the real attacker is the projectile shooter, not the projectile entity.
+        if (attacker != null
+                && attacker.getUniqueId().equals(leader.getUniqueId())
+                && victim instanceof LivingEntity target
+                && !isMafiaEntity(target, leader)) {
+            setComboTarget(target);
             return;
         }
 
-        // Напали на одного из ботов.
-        if (bots.contains(victim.getUniqueId())) {
-
-            LivingEntity attacker = getLivingAttacker(damager);
-
-            if (attacker != null) {
-                setComboTarget(attacker);
-            }
+        // Someone attacked one of our bots.
+        if (bots.contains(victim.getUniqueId())
+                && attacker != null
+                && !isMafiaEntity(attacker, leader)) {
+            setComboTarget(attacker);
         }
     }
 
@@ -938,9 +933,7 @@ public final class ChaosMafia extends JavaPlugin
         }
 
         if (entity instanceof Projectile projectile) {
-
             Object shooter = projectile.getShooter();
-
             if (shooter instanceof LivingEntity living) {
                 return living;
             }
@@ -949,14 +942,44 @@ public final class ChaosMafia extends JavaPlugin
         return null;
     }
 
+    private boolean isMafiaEntity(LivingEntity entity, Player leader) {
+
+        UUID entityId = entity.getUniqueId();
+
+        if (entityId.equals(leader.getUniqueId()) || bots.contains(entityId)) {
+            return true;
+        }
+
+        if (entity instanceof Player player) {
+            List<String> members = getConfig().getStringList("members.players");
+            return members.stream().anyMatch(name ->
+                    name.equalsIgnoreCase(player.getName())
+            );
+        }
+
+        return false;
+    }
+
     private void setComboTarget(LivingEntity target) {
 
         if (!getConfig().getBoolean("bots.combo-mode", true)) {
             return;
         }
 
-        for (UUID uuid : bots) {
-            comboTargets.put(uuid, target.getUniqueId());
+        if (target == null || !target.isValid() || target.isDead()) {
+            return;
+        }
+
+        Player leader = getLeader();
+        if (leader == null || !target.getWorld().equals(leader.getWorld())) {
+            return;
+        }
+
+        UUID targetId = target.getUniqueId();
+
+        // Every currently registered bot receives the same combat target.
+        for (UUID botId : bots) {
+            comboTargets.put(botId, targetId);
         }
     }
 
@@ -1120,12 +1143,10 @@ public final class ChaosMafia extends JavaPlugin
         if (entity instanceof LivingEntity living
                 && living.isValid()
                 && !living.isDead()) {
-
             return living;
         }
 
         comboTargets.remove(uuid);
-
         return null;
     }
 
