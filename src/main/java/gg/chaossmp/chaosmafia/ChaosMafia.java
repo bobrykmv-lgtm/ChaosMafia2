@@ -26,6 +26,7 @@ public final class ChaosMafia extends JavaPlugin
     private final Map<UUID, UUID> comboTargets = new HashMap<>();
     private final Map<UUID, Long> attackCooldowns = new HashMap<>();
     private final Map<UUID, Long> pearlCooldowns = new HashMap<>();
+    private final Map<UUID, Long> healingCooldowns = new HashMap<>();
 
     private final Map<UUID, ItemStack[]> stagedArmor = new HashMap<>();
     private final Map<UUID, ItemStack> stagedSword = new HashMap<>();
@@ -65,6 +66,7 @@ public final class ChaosMafia extends JavaPlugin
         comboTargets.clear();
         goldenApples.clear();
         enderPearls.clear();
+        healingCooldowns.clear();
     }
 
     // =====================================================
@@ -347,7 +349,7 @@ public final class ChaosMafia extends JavaPlugin
 
             double health = getConfig().getDouble(
                     "bots.health",
-                    12.0
+                    10.0
             );
 
             bot.setMaxHealth(health);
@@ -495,6 +497,7 @@ public final class ChaosMafia extends JavaPlugin
             enderPearls.remove(uuid);
             attackCooldowns.remove(uuid);
             pearlCooldowns.remove(uuid);
+            healingCooldowns.remove(uuid);
 
             iterator.remove();
 
@@ -1063,6 +1066,7 @@ public final class ChaosMafia extends JavaPlugin
         enderPearls.remove(uuid);
         attackCooldowns.remove(uuid);
         pearlCooldowns.remove(uuid);
+        healingCooldowns.remove(uuid);
     }
 
     private void addStackedDrops(
@@ -1318,35 +1322,59 @@ public final class ChaosMafia extends JavaPlugin
 
         double threshold = getConfig().getDouble(
                 "bots.healing.health-threshold",
-                8.0
+                5.0
         );
 
         if (bot.getHealth() >= threshold) {
             return;
         }
 
-        int apples = goldenApples.getOrDefault(uuid, 0);
+        long now = System.currentTimeMillis();
+        long cooldown = getConfig().getLong(
+                "bots.healing.cooldown-seconds",
+                8L
+        ) * 1000L;
 
+        long lastHeal = healingCooldowns.getOrDefault(uuid, 0L);
+        if (now - lastHeal < cooldown) {
+            return;
+        }
+
+        int apples = goldenApples.getOrDefault(uuid, 0);
         if (apples <= 0) {
             return;
         }
 
+        double healAmount = getConfig().getDouble(
+                "bots.healing.heal-amount",
+                2.0
+        );
+
+        int regenerationTicks = getConfig().getInt(
+                "bots.healing.regeneration-duration-ticks",
+                40
+        );
+
+        int regenerationAmplifier = getConfig().getInt(
+                "bots.healing.regeneration-amplifier",
+                0
+        );
+
         goldenApples.put(uuid, apples - 1);
+        healingCooldowns.put(uuid, now);
 
-        bot.setHealth(
-                Math.min(
-                        bot.getMaxHealth(),
-                        bot.getHealth() + 4.0
-                )
-        );
+        bot.setHealth(Math.min(
+                bot.getMaxHealth(),
+                bot.getHealth() + Math.max(0.0, healAmount)
+        ));
 
-        bot.addPotionEffect(
-                new PotionEffect(
-                        PotionEffectType.REGENERATION,
-                        100,
-                        1
-                )
-        );
+        if (regenerationTicks > 0) {
+            bot.addPotionEffect(new PotionEffect(
+                    PotionEffectType.REGENERATION,
+                    regenerationTicks,
+                    Math.max(0, regenerationAmplifier)
+            ));
+        }
     }
 
     // =====================================================
