@@ -889,6 +889,12 @@ public final class ChaosMafia extends JavaPlugin
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onDamage(EntityDamageByEntityEvent event) {
 
+        // Урон от наших ботов задаётся конфигурацией, а не ванильным уроном зомби.
+        if (bots.contains(event.getDamager().getUniqueId())) {
+            event.setDamage(getConfig().getDouble("bots.damage", 2.0));
+            return;
+        }
+
         Player leader = getLeader();
         if (leader == null || !leader.isOnline()) {
             return;
@@ -1156,6 +1162,12 @@ public final class ChaosMafia extends JavaPlugin
 
     private void followLeader(Zombie bot, Player leader) {
 
+        // В обычном режиме отключаем боевой AI и возвращаем построение.
+        if (bot.hasAI()) {
+            bot.setTarget(null);
+            bot.setAI(false);
+        }
+
         // Если лидер смотрит на конкретного бота,
         // этот бот удерживает позицию.
         if (isLeaderLookingAtBot(leader, bot)) {
@@ -1281,6 +1293,8 @@ public final class ChaosMafia extends JavaPlugin
 
         if (!target.isValid() || target.isDead()) {
             comboTargets.remove(bot.getUniqueId());
+            bot.setTarget(null);
+            bot.setAI(false);
             return;
         }
 
@@ -1288,50 +1302,19 @@ public final class ChaosMafia extends JavaPlugin
             return;
         }
 
-        double distance = bot.getLocation()
-                .distance(target.getLocation());
+        // В боевом режиме включаем штатный AI зомби.
+        // Он использует навигацию Minecraft: обходит препятствия,
+        // бежит к цели и атакует её, а не пытается двигаться только по прямой.
+        if (!bot.hasAI()) {
+            bot.setAI(true);
+        }
 
-        if (distance > 2.5) {
+        bot.setAware(true);
 
-            Vector movement = target.getLocation().toVector()
-                    .subtract(bot.getLocation().toVector());
-
-            movement.setY(0);
-
-            if (movement.lengthSquared() > 0.001) {
-
-                movement.normalize();
-
-                Vector velocity = movement.multiply(0.32);
-
-                velocity.setY(bot.getVelocity().getY());
-
-                bot.setVelocity(velocity);
-            }
-
-        } else {
-
-            long now = System.currentTimeMillis();
-
-            long last = attackCooldowns.getOrDefault(
-                    bot.getUniqueId(),
-                    0L
-            );
-
-            if (now - last >= 1000) {
-
-                double damage = getConfig().getDouble(
-                        "bots.damage",
-                        2.0
-                );
-
-                target.damage(damage, bot);
-
-                attackCooldowns.put(
-                        bot.getUniqueId(),
-                        now
-                );
-            }
+        // Назначаем цель только при её смене, чтобы не сбрасывать навигацию.
+        if (bot.getTarget() == null
+                || !bot.getTarget().getUniqueId().equals(target.getUniqueId())) {
+            bot.setTarget(target);
         }
     }
 
