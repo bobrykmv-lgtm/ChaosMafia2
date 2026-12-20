@@ -1,6 +1,7 @@
 package gg.chaossmp.chaosmafia;
 
 import org.bukkit.*;
+import org.bukkit.attribute.Attribute;
 import org.bukkit.command.*;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
@@ -334,6 +335,12 @@ public final class ChaosMafia extends JavaPlugin
             bot.setSilent(true);
             bot.setPersistent(true);
             bot.setCanPickupItems(false);
+            // Боты не толкают друг друга и не образуют стопку.
+            bot.setCollidable(false);
+            // Повышенная базовая скорость; в бою дополнительно поддерживается fight().
+            if (bot.getAttribute(Attribute.MOVEMENT_SPEED) != null) {
+                bot.getAttribute(Attribute.MOVEMENT_SPEED).setBaseValue(0.42);
+            }
             bot.setInvisible(true);
             bot.setCustomName(color("&cКрасная мафия"));
             bot.setCustomNameVisible(false);
@@ -891,7 +898,8 @@ public final class ChaosMafia extends JavaPlugin
 
         // Урон от наших ботов задаётся конфигурацией, а не ванильным уроном зомби.
         if (bots.contains(event.getDamager().getUniqueId())) {
-            event.setDamage(getConfig().getDouble("bots.damage", 2.0));
+            // Минимум 6 единиц урона (3 сердца); большее значение из конфига сохраняется.
+            event.setDamage(Math.max(6.0, getConfig().getDouble("bots.damage", 6.0)));
             return;
         }
 
@@ -1307,6 +1315,12 @@ public final class ChaosMafia extends JavaPlugin
         // бежит к цели и атакует её, а не пытается двигаться только по прямой.
         if (!bot.hasAI()) {
             bot.setAI(true);
+        }
+
+        // Не даём ботам толкать друг друга, а скорость повышаем именно при погоне.
+        bot.setCollidable(false);
+        if (bot.getAttribute(Attribute.MOVEMENT_SPEED) != null) {
+            bot.getAttribute(Attribute.MOVEMENT_SPEED).setBaseValue(0.42);
         }
 
         bot.setAware(true);
