@@ -1170,43 +1170,32 @@ public final class ChaosMafia extends JavaPlugin
 
     private void followLeader(Zombie bot, Player leader) {
 
-        // В обычном режиме отключаем боевой AI и возвращаем построение.
-        if (bot.hasAI()) {
-            bot.setTarget(null);
-            bot.setAI(false);
-        }
-
-        // Если лидер смотрит на конкретного бота,
-        // этот бот удерживает позицию.
+        // В обычном режиме каждый бот занимает СВОЁ место в строю.
+        // Если лидер смотрит на бота, тот останавливается.
         if (isLeaderLookingAtBot(leader, bot)) {
-
-            bot.setVelocity(new Vector(
-                    0,
-                    bot.getVelocity().getY(),
-                    0
-            ));
-
+            bot.setTarget(null);
+            bot.getPathfinder().stopPathfinding();
+            bot.setVelocity(new Vector(0, bot.getVelocity().getY(), 0));
+            if (bot.hasAI()) {
+                bot.setAI(false);
+            }
             return;
         }
 
-        int index = new ArrayList<>(bots)
-                .indexOf(bot.getUniqueId());
-
+        int index = new ArrayList<>(bots).indexOf(bot.getUniqueId());
         if (index < 0) {
             return;
         }
 
+        // Ряд и колонка закреплены за UUID бота, поэтому боты
+        // не пытаются прийти в одну общую точку за лидером.
         int row = index / 5;
         int column = index % 5;
 
-        Vector direction = leader.getLocation()
-                .getDirection()
-                .setY(0);
-
+        Vector direction = leader.getLocation().getDirection().setY(0);
         if (direction.lengthSquared() < 0.001) {
-            return;
+            direction = new Vector(0, 0, 1);
         }
-
         direction.normalize();
 
         Vector right = direction.clone()
@@ -1214,52 +1203,34 @@ public final class ChaosMafia extends JavaPlugin
                 .normalize();
 
         Vector destination = leader.getLocation().toVector()
-                .subtract(direction.clone().multiply(3 + row * 2))
-                .add(right.multiply((column - 2) * 2));
+                .subtract(direction.clone().multiply(4.0 + row * 2.5))
+                .add(right.multiply((column - 2) * 2.5));
 
-        Location target = destination.toLocation(
-                leader.getWorld()
-        );
+        Location targetLocation = destination.toLocation(leader.getWorld());
+        targetLocation.setY(leader.getLocation().getY());
 
-        Vector movement = target.toVector()
-                .subtract(bot.getLocation().toVector());
+        // Включаем навигацию Minecraft: боты бегут к своим местам,
+        // а не скользят по прямой и не собираются в одной точке.
+        if (!bot.hasAI()) {
+            bot.setAI(true);
+        }
+        bot.setAware(true);
+        bot.setTarget(null);
+        bot.setCollidable(false);
 
-        double distance = movement.length();
-
-        if (distance > 1.5) {
-
-            movement.setY(0);
-
-            if (movement.lengthSquared() > 0.001) {
-
-                movement.normalize();
-
-                double speed = Math.min(
-                        0.28,
-                        0.12 + distance * 0.015
-                );
-
-                Vector velocity = movement.multiply(speed);
-
-                // Сохраняем вертикальную скорость гравитации.
-                velocity.setY(bot.getVelocity().getY());
-
-                bot.setVelocity(velocity);
-            }
-
-        } else {
-
-            bot.setVelocity(new Vector(
-                    0,
-                    bot.getVelocity().getY(),
-                    0
-            ));
+        if (bot.getAttribute(Attribute.MOVEMENT_SPEED) != null) {
+            bot.getAttribute(Attribute.MOVEMENT_SPEED).setBaseValue(0.42);
         }
 
-        bot.setRotation(
-                leader.getLocation().getYaw(),
-                0
-        );
+        double distance = bot.getLocation().distance(targetLocation);
+        if (distance > 1.35) {
+            bot.getPathfinder().moveTo(targetLocation, 1.25);
+        } else {
+            bot.getPathfinder().stopPathfinding();
+            bot.setVelocity(new Vector(0, bot.getVelocity().getY(), 0));
+        }
+
+        bot.setRotation(leader.getLocation().getYaw(), 0);
     }
 
     private boolean isLeaderLookingAtBot(
